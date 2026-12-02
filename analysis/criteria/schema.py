@@ -57,15 +57,21 @@ class FlagRule(SignalRule):
 
 
 class Setups(BaseModel):
+    """Entry setups: `required` ids must all fire, and at least `min_fired` must fire in total."""
     min_fired: int = Field(1, ge=0)
+    required: list[str] = Field(default_factory=list)
     rules: list[SignalRule]
 
     @model_validator(mode="after")
     def _known_ids(self):
-        """Every setup id must have a detector in SETUPS."""
+        """Every setup id must have a detector in SETUPS; every required id must be an enabled rule."""
         for r in self.rules:
             if r.id not in SETUPS:
                 raise ValueError(f"Unknown setup {r.id!r}; known: {sorted(SETUPS)}")
+        enabled = {r.id for r in self.rules if r.enabled}
+        missing = set(self.required) - enabled
+        if missing:
+            raise ValueError(f"Required setup(s) {sorted(missing)} are not enabled rules; enabled: {sorted(enabled)}")
         return self
 
 

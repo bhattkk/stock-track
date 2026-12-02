@@ -30,8 +30,8 @@ import pandas as pd
 def sma(series: pd.Series, n: int) -> pd.Series:
     """Simple moving average: the plain mean of the last `n` values.
 
-    The first n-1 values are NaN (not enough data yet). Used for the 50/200-day
-    and 30-week trend averages — the price "smoothed" over that period. Price
+    The first n-1 values are NaN (not enough data yet). Used for the 50- and 200-
+    day trend averages — the price "smoothed" over that period. Price
     above a rising average = buyers in control over that horizon.
     """
     return series.rolling(n, min_periods=n).mean()

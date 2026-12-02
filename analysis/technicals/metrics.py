@@ -18,9 +18,10 @@ import pandas as pd
 
 from technicals import indicators as ind
 
-# Trading days in roughly a year / half a year.
+# Trading days in roughly a year / half a year / a month.
 DAYS_52W = 250
 DAYS_6M = 126
+DAYS_1M = 21
 # Swing-point span (bars on each side) and how far back to look for levels.
 DAILY_PIVOT_SPAN, DAILY_LEVEL_LOOKBACK = 3, 250
 WEEKLY_PIVOT_SPAN, WEEKLY_LEVEL_LOOKBACK = 2, 52
@@ -44,7 +45,6 @@ class Context:
     d_sma200: pd.Series
     d_rsi14: pd.Series
     d_atr14: pd.Series
-    w_sma30: pd.Series
     w_rsi14: pd.Series
     d_levels: list
     w_levels: list
@@ -62,7 +62,7 @@ def build_context(daily: pd.DataFrame, bench: pd.DataFrame, today: date) -> Cont
         today=today, daily=daily, weekly=weekly, bench=bench,
         d_sma50=ind.sma(daily["close"], 50), d_sma200=ind.sma(daily["close"], 200),
         d_rsi14=ind.rsi(daily["close"], 14), d_atr14=ind.atr(daily, 14),
-        w_sma30=ind.sma(weekly["close"], 30), w_rsi14=ind.rsi(weekly["close"], 14),
+        w_rsi14=ind.rsi(weekly["close"], 14),
         d_levels=ind.levels(daily, DAILY_PIVOT_SPAN, LEVEL_TOLERANCE_PCT, lookback=DAILY_LEVEL_LOOKBACK),
         w_levels=ind.levels(weekly, WEEKLY_PIVOT_SPAN, LEVEL_TOLERANCE_PCT, lookback=WEEKLY_LEVEL_LOOKBACK),
     )
@@ -118,6 +118,14 @@ def compute_metrics(ctx: Context) -> dict:
         bench_6m = _benchmark_return(ctx.bench, d.index[-1 - DAYS_6M], d.index[-1])
     rs_6m = None if ret_6m is None or bench_6m is None else ret_6m - bench_6m
 
+    # The same over one month: turns positive early in a reversal, while the
+    # 6-month figure still carries the decline.
+    ret_1m = bench_1m = None
+    if len(d) > DAYS_1M:
+        ret_1m = _pct(close, float(d["close"].iloc[-1 - DAYS_1M]))
+        bench_1m = _benchmark_return(ctx.bench, d.index[-1 - DAYS_1M], d.index[-1])
+    rs_1m = None if ret_1m is None or bench_1m is None else ret_1m - bench_1m
+
     # Weekly volume vs the 10 weeks before it.
     w_vol_ratio = None
     if len(w) >= 11:
@@ -136,9 +144,6 @@ def compute_metrics(ctx: Context) -> dict:
         "median_traded_value_cr_20d": _r(median_value_cr),
         "d_sma50": _r(_last(ctx.d_sma50)),
         "d_sma200": _r(_last(ctx.d_sma200)),
-        "w_sma30": _r(_last(ctx.w_sma30)),
-        "w_close_vs_sma30_pct": _r(_pct(_last(w["close"]) if len(w) else None, _last(ctx.w_sma30))),
-        "w_sma30_slope_4w_pct": _r(_pct(_last(ctx.w_sma30), _last(ctx.w_sma30, 4))),
         "d_close_vs_sma50_pct": _r(_pct(close, _last(ctx.d_sma50))),
         "d_sma50_vs_sma200_pct": _r(_pct(_last(ctx.d_sma50), _last(ctx.d_sma200))),
         "d_sma200_slope_20d_pct": _r(_pct(_last(ctx.d_sma200), _last(ctx.d_sma200, 20))),
@@ -149,6 +154,9 @@ def compute_metrics(ctx: Context) -> dict:
         "return_6m_pct": _r(ret_6m),
         "benchmark_return_6m_pct": _r(bench_6m),
         "rs_6m_vs_benchmark_pct": _r(rs_6m),
+        "return_1m_pct": _r(ret_1m),
+        "benchmark_return_1m_pct": _r(bench_1m),
+        "rs_1m_vs_benchmark_pct": _r(rs_1m),
         "d_rsi14": _r(_last(ctx.d_rsi14), 1),
         "w_rsi14": _r(_last(ctx.w_rsi14), 1),
         "atr_pct": _r(atr / close * 100 if atr else None),

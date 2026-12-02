@@ -6,8 +6,8 @@
 #
 # A stock PASSES when:
 #   A. every tradability gate passes, and
-#   B. every trend gate passes, and
-#   C. at least `setups.min_fired` entry setups fire, and
+#   B. every context gate (under `trend:`) passes, and
+#   C. every setup in `setups.required` fires (and at least `setups.min_fired` in total), and
 #   D. no flag with `action: reject` fires (`warn` flags only lower the score).
 #
 # Gates compare a metric (see README "Metrics") with a number: `metric op value`.
@@ -27,9 +27,9 @@ tradability:
     op: ">="
     value: 220
     why: >-
-      The 200-day average, 52-week range and 6-month relative strength need
-      about a year of data. Recent listings without it can't be judged on
-      trend, so they are left out rather than guessed.
+      The 52-week high and the double bottom (a decline, then two lows within
+      ~7 months) need about a year of data. Recent listings without it can't
+      be judged, so they are left out rather than guessed.
 
   - id: min_price
     title: Price at least ₹50
@@ -51,90 +51,98 @@ tradability:
       one-off block deals) means a position of a few lakh is a tiny fraction
       of daily volume.
 
-# -- B. Trend: is the stock already in an uptrend? ------------------------------
-# The strategy pyramids into winners and trails an 11% stop, which works only
-# when you're riding an existing uptrend. These gates make sure one exists.
+# -- B. Context: has the stock fallen and started to turn? ----------------------
+# The scan looks for early reversals: a stock that has corrected, built a double
+# bottom and is starting to beat the market again. It deliberately does not ask
+# for an established uptrend (price above rising averages, near highs, 6-month
+# relative strength), because those only line up once the move is months old.
+# The setup in layer C checks the shape of the bottom and the volume.
+# The gate ids stay under `trend:` (the layer name the engine uses).
 trend:
-  - id: w_above_30w
-    title: Weekly close above the 30-week average
-    metric: w_close_vs_sma30_pct
-    op: ">"
-    value: 0
-    why: >-
-      Stan Weinstein's "Stage 2" test. Above a rising 30-week average,
-      buyers have been in control for about seven months, which is roughly
-      your 9-month holding horizon. Below it, a stock is basing or declining.
-
-  - id: w_30w_rising
-    title: 30-week average rising (vs 4 weeks ago)
-    metric: w_sma30_slope_4w_pct
-    op: ">"
-    value: 0
-    why: >-
-      Price above a flat or falling average is often just a bounce inside a
-      downtrend. A rising average means the trend itself is up.
-
-  - id: d_above_50
-    title: Daily close above the 50-day average
-    metric: d_close_vs_sma50_pct
-    op: ">"
-    value: 0
-    why: >-
-      The 50-day average is the intermediate trend that most funds watch. Below
-      it, the current swing has turned down, so wait for it to be reclaimed.
-
-  - id: d_50_above_200
-    title: 50-day average above the 200-day average
-    metric: d_sma50_vs_sma200_pct
-    op: ">"
-    value: 0
-    why: >-
-      The medium-term trend is above the long-term trend (after a "golden
-      cross"). With price > 50 > 200, every timeframe points the same way.
-
-  - id: d_200_rising
-    title: 200-day average rising (vs 20 sessions ago)
-    metric: d_sma200_slope_20d_pct
-    op: ">"
-    value: 0
-    why: >-
-      The long-term trend must be rising, not just flat. A falling 200-day
-      average marks a long-term downtrend, where rallies usually fade.
-
-  - id: near_high
-    title: Within 25% of the 52-week high
+  - id: corrected
+    title: At least 20% below the 52-week high
     metric: pct_below_52w_high
-    op: "<="
-    value: 25
-    why: >-
-      Leaders trade near their highs. A stock more than 25% below its high
-      has heavy overhead supply from holders waiting to break even, which
-      caps rallies.
-
-  - id: off_low
-    title: At least 30% above the 52-week low
-    metric: pct_above_52w_low
     op: ">="
-    value: 30
+    value: 20
     why: >-
-      Shows that a real advance has already taken place. Stocks barely off
-      their lows haven't proven demand yet, and "cheap" stocks often get cheaper.
+      A reversal needs something to reverse. A stock at least 20% below its
+      52-week high has had a real correction, so a double bottom here is a
+      turn after a decline, not a small dip inside an uptrend. The upside to
+      the old high is also the room the trade has to work.
 
-  - id: rs_vs_nifty
-    title: Beating the NIFTY 50 over 6 months
-    metric: rs_6m_vs_benchmark_pct
+  - id: rs_turning
+    title: Beating the NIFTY 50 over the last month
+    metric: rs_1m_vs_benchmark_pct
     op: ">"
     value: 0
     why: >-
-      Relative strength: the stock's 6-month return minus the NIFTY 50's.
-      Stocks that outperform the market tend to keep outperforming
-      (momentum), and in a falling market they are the ones being accumulated.
+      Relative strength turning up: the stock's 1-month return minus the
+      NIFTY 50's. Over 6 months a stock coming off a bottom still looks weak
+      because the decline is in the window; over one month it is already
+      outperforming if buyers have stepped in. This is the early sign, before
+      the 6-month figure and the moving averages turn.
 
 # -- C. Entry setups: is something happening now? -------------------------------
-# A stock in an uptrend is a candidate; a setup makes it actionable this week.
+# A corrected stock is a candidate; a setup makes it actionable this week.
+#
+# `required` setups must fire for a stock to pass. The entry we want is a
+# double bottom with price still near the lows and volume coming back, so
+# double_bottom_reversal is required. The other setups don't decide pass/fail;
+# each one that also fires adds `score.setup_points`.
+# Empty `required` (and min_fired: 1) brings back "any one setup passes".
 setups:
   min_fired: 1
+  required: [double_bottom_reversal]
   rules:
+    - id: double_bottom_reversal
+      title: Double bottom near the lows with volume returning
+      params:
+        lookback_days: 150             # both bottoms within the last 150 sessions (~7 months)
+        pivot_span: 5                  # a bottom is the lowest low of 5 sessions on each side
+        min_gap_days: 15               # bottoms 15-90 sessions apart (3 weeks to 4 months)
+        max_gap_days: 90
+        decline_lookback_days: 120     # the highest high of the 120 sessions before the 1st bottom...
+        min_prior_decline_pct: 20      # ...is at least 20% above it: a real decline came first
+        max_undercut_pct: 3            # 2nd bottom at most 3% below the 1st (a shakeout is fine)...
+        max_higher_pct: 5              # ...and at most 5% above it
+        min_middle_rise_pct: 8         # the middle peak (neckline) is at least 8% above the lows
+        max_pct_above_low: 15          # close at most 15% above the lows...
+        max_pct_above_neckline: 3      # ...and at most 3% above the neckline, so you're not chasing
+        bottom_volume_days: 2          # volume around each bottom = the 2 sessions either side of it
+        min_up_down_volume_ratio: 1.3  # since the 2nd bottom, up-day volume ≥ 1.3× down-day volume
+        volume_short_days: 10          # last 10 sessions' average volume...
+        volume_long_days: 50           # ...vs the 50 sessions before them...
+        min_volume_expansion: 1.2      # ...at least 1.2×
+        down_volume_days: 10           # pocket pivot since the 2nd bottom: an up day beating every
+        min_close_position: 0.5        # down day's volume of the prior 10, closing in the upper half
+      why: >-
+        Catch the turn early, near the base. After a decline of 20% or more the
+        stock tests the same low twice (a W). The second test holds, on lighter
+        volume, so sellers are running out at that price. On the right side of
+        the W, up days carry more volume than down days, overall volume is
+        rising and a pocket pivot shows institutions buying. Price is still
+        within 15% of the lows and no more than 3% past the neckline, so the
+        stop just under the second bottom is close and the stock hasn't run yet.
+
+    - id: base_pocket_pivot
+      title: Pocket pivot near the top of a base
+      params:
+        base_days: 30                  # base = the 30 sessions before the trigger window (~6 weeks)...
+        max_base_depth_pct: 15         # ...whose high is at most 15% above its low
+        within_days: 5                 # pocket pivot in the last 5 sessions (the week, for a Saturday run)
+        down_volume_days: 10           # its volume beats every down day's volume in the 10 sessions before
+        ma_days: 10                    # and it closes at or above the 10-day average
+        min_close_position: 0.5        # in the upper half of the day's range
+        max_pct_below_pivot: 5         # latest close at most 5% below the base high (pivot)...
+        max_pct_above_pivot: 3         # ...and at most 3% above it, so you're not chasing
+      why: >-
+        Enter near the base, on a volume trigger. A shallow sideways base in an
+        uptrend means sellers are being absorbed. A pocket pivot is an up day
+        whose volume beats every down day of the last two weeks: institutions
+        buying before the breakout. Price is still within a few percent of the
+        base high, so the stop under the pocket-pivot low or the base is close
+        and you aren't buying a stock that has already run 20-30%.
+
     - id: breakout
       title: Weekly breakout above resistance on volume
       params:
@@ -161,6 +169,7 @@ setups:
 
     - id: tight_base
       title: Tight base just below resistance
+      enabled: false                   # looks for coils near highs; off for the reversal scan
       params:
         weeks: 3                       # look at the last 3 weekly closes...
         max_range_pct: 8               # ...all within 8% of each other
@@ -190,11 +199,10 @@ setups:
       title: Weekly bullish reversal at support
       params:
         reversal_patterns: [bullish_engulfing, hammer, morning_star]
-        tolerance_pct: 3               # weekly low within 3% of the 30-week average or support
+        tolerance_pct: 3               # weekly low within 3% of a weekly support level
       why: >-
         The same idea as the daily pullback, on the weekly chart. A whole week
-        of buyers defending the 30-week average or a support level carries more
-        weight than a single day.
+        of buyers defending a support level carries more weight than a single day.
 
 # -- D. Red flags -------------------------------------------------------------
 # `warn` lowers the score and shows a warning; `reject` fails the stock.

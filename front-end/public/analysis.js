@@ -28,7 +28,7 @@ const STATUS_LABEL = {
   WARN: "! warning", REJECT: "✘ reject", CLEAR: "· clear",
 };
 const SETUP_LABELS = {
-  breakout: "Breakout", accumulation: "Accumulation", tight_base: "Tight base",
+  base_pocket_pivot: "Pocket pivot", double_bottom_reversal: "Double bottom", breakout: "Breakout", accumulation: "Accumulation", tight_base: "Tight base",
   pullback_support: "Pullback", weekly_reversal: "Weekly reversal",
 };
 const FLAG_LABELS = {
@@ -321,7 +321,7 @@ const AnalysisTab = {
                   <th class="num">Close ₹</th>
                   <th class="num" title="How far the next resistance level is above the close">To resistance</th>
                   <th class="num" title="Last week's volume vs the 10-week average">Week vol ×</th>
-                  <th class="num" title="6-month return minus NIFTY 50's">RS 6M</th>
+                  <th class="num" title="1-month return minus NIFTY 50's">RS 1M</th>
                   <th class="num" title="How far below the 52-week high">From 52W high</th>
                   <th class="num">Weekly RSI</th>
                   <th>Warnings</th>
@@ -336,7 +336,7 @@ const AnalysisTab = {
                   <td class="num">{{ num(s.close, 2) }}</td>
                   <td class="num">{{ s.pct_below_resistance === null ? 'clear' : num(s.pct_below_resistance) + '%' }}</td>
                   <td class="num">{{ num(s.w_volume_ratio_10w, 2) }}</td>
-                  <td class="num" :class="s.rs_6m_vs_benchmark_pct > 0 ? 'gain' : 'loss'">{{ pctText(s.rs_6m_vs_benchmark_pct) }}</td>
+                  <td class="num" :class="s.rs_1m_vs_benchmark_pct > 0 ? 'gain' : 'loss'">{{ pctText(s.rs_1m_vs_benchmark_pct) }}</td>
                   <td class="num">{{ num(s.pct_below_52w_high) }}%</td>
                   <td class="num">{{ num(s.w_rsi14, 0) }}</td>
                   <td><span v-for="id in s.warns" :key="id" class="badge sell">{{ flagLabel(id) }}</span></td>

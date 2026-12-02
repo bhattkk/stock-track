@@ -1,8 +1,9 @@
 # analysis — Stage 1: technical filter (daily + weekly charts)
 
 Every week this service filters every NSE equity on its daily and weekly
-charts and keeps the stocks that are **already in an uptrend and showing a
-fresh entry setup**. The Analysis tab in the front end lists them, and you
+charts and keeps the stocks that are **turning up from a double bottom after a
+correction, still close to the lows, with volume coming back in**: catching the
+reversal early rather than buying a run that is months old. The Analysis tab in the front end lists them, and you
 can search any stock to see exactly which rule it passed or failed, with the
 numbers behind each decision.
 
@@ -40,8 +41,9 @@ layer it failed: `data`, `tradability`, `trend`, `setup` or `flag`.
 A stock **passes** when:
 
 1. **A. Tradability:** every gate passes,
-2. **B. Trend:** every gate passes,
-3. **C. Entry setups:** at least `setups.min_fired` (default 1) setups fire,
+2. **B. Context** (the YAML's `trend:` layer): every gate passes,
+3. **C. Entry setups:** every setup in `setups.required` (default
+   `double_bottom_reversal`) fires, and at least `setups.min_fired` (default 1) fire in total,
 4. **D. Red flags:** no flag with `action: reject` fires. A `warn` flag only lowers the score.
 
 A rule whose data is missing is **NA**, and NA never counts as a pass. For
@@ -51,41 +53,91 @@ The idea in one line: **A** keeps stocks you can trade, **B** keeps stocks that
 are going up, **C** keeps the ones where something is happening this week,
 and **D** warns you about the ones that look risky.
 
+C is deliberately strict: the entry is near the base, on volume, *before* the
+breakout runs away. Stocks that already ran 20–30% in a few weeks have no
+shallow base under them, so they fail C even when `breakout` or
+`accumulation` fire. Those other setups only add score points now.
+
 ---
 
 ## A. Tradability gates
 
 | id | Metric | Default | What & why |
 |---|---|---|---|
-| `history` | `daily_bars` | ≥ 220 | **Enough history.** The 200-day average, the 52-week range and 6-month relative strength need about a year of data. Recent IPOs fail here rather than being judged on guesses. *Tune:* lowering it lets young stocks through, but their trend gates will be NA and fail anyway. |
+| `history` | `daily_bars` | ≥ 220 | **Enough history.** The 52-week high and the double bottom (a decline, then two lows within ~7 months) need about a year of data. Recent IPOs fail here rather than being judged on guesses. *Tune:* lowering it lets young stocks through, but their context gates will be NA and fail anyway. |
 | `min_price` | `close` | ≥ ₹50 | **No penny stocks.** Very cheap stocks attract operators, hit circuit limits and have wide spreads. *Tune:* raise it to ₹100 for a cleaner list. |
 | `liquidity` | `median_traded_value_cr_20d` | ≥ ₹5 Cr | **Can you get in and out?** This is the median (not the mean, so one block deal doesn't inflate it) of close × volume over 20 sessions, in ₹ crore. With ₹5 Cr a day, a few-lakh position is a tiny part of the volume. *Tune:* raise it if your position size grows. A rough rule is to keep your position under 1–2% of daily turnover. |
 
-## B. Trend gates
+## B. Context gates (has it fallen and started to turn?)
 
-Your strategy pyramids into winners and trails an 11% stop from the peak
-close. That only pays when you're riding an existing uptrend, so all of these must hold.
+The scan looks for early reversals, so it does **not** ask for an established
+uptrend. Gates like "above a rising 30-week average", "50-day above 200-day",
+"near the 52-week high" or "beating the NIFTY over 6 months" only pass once the
+move is months old. The shape of the bottom and the volume are checked by the
+`double_bottom_reversal` setup.
 
 | id | Metric | Default | What & why |
 |---|---|---|---|
-| `w_above_30w` | `w_close_vs_sma30_pct` | > 0 | **Weekly close above the 30-week average.** This is Stan Weinstein's *Stage 2*. The 30-week average (about 7 months) is close to your 9-month holding horizon, so above it, buyers have controlled your timeframe. |
-| `w_30w_rising` | `w_sma30_slope_4w_pct` | > 0 | **30-week average rising** (vs 4 weeks ago). Price above a *flat or falling* average is often just a bounce in a downtrend; the average itself has to turn up. |
-| `d_above_50` | `d_close_vs_sma50_pct` | > 0 | **Daily close above the 50-day average.** The intermediate trend that most funds watch. Below it, the current swing is down. |
-| `d_50_above_200` | `d_sma50_vs_sma200_pct` | > 0 | **50-day above 200-day** (the "golden cross" state). With close > 50 > 200, short, medium and long trends all agree. |
-| `d_200_rising` | `d_sma200_slope_20d_pct` | > 0 | **200-day average rising** (vs 20 sessions ago). A falling 200-day average is a long-term downtrend, where rallies tend to fade. |
-| `near_high` | `pct_below_52w_high` | ≤ 25 | **Within 25% of the 52-week high.** Leaders trade near their highs. Far below the high, holders waiting to break even sell into every rally (overhead supply). *Tune:* 15 is stricter (true leaders only). |
-| `off_low` | `pct_above_52w_low` | ≥ 30 | **At least 30% above the 52-week low.** Proof that a real advance has happened. Stocks hugging their lows haven't shown demand. |
-| `rs_vs_nifty` | `rs_6m_vs_benchmark_pct` | > 0 | **Beating the NIFTY 50 over 6 months** (stock's 6-month return minus the index's). Relative-strength leaders tend to keep leading (momentum), and in a weak market they are where money is going. |
+| `corrected` | `pct_below_52w_high` | ≥ 20 | **A real correction happened.** A double bottom 20%+ below the high is a turn after a decline, not a dip inside an uptrend. The distance to the old high is also the room the trade has. *Tune:* 30 for deeper reversals only. |
+| `rs_turning` | `rs_1m_vs_benchmark_pct` | > 0 | **Beating the NIFTY 50 over the last month.** Over 6 months a stock coming off a bottom still looks weak because the decline is in the window; over 1 month it already outperforms when buyers step in. |
 
-*Failure modes:* in a broad bear market very few stocks pass B, and that is
-working as intended. A stock that just recovered from a crash can show close >
-50-day but a falling 200-day, so it fails `d_200_rising` until the long trend turns.
+*Failure modes:* stocks in a steady uptrend fail `corrected` by design. In a
+falling market, a stock can form a W and still lag the index over the month;
+it fails `rs_turning` until it starts to outperform.
 
-## C. Entry setups (at least one must fire)
+## C. Entry setups (`double_bottom_reversal` required; the rest add score)
 
 A stock that passes A and B is a **candidate**; a setup makes it **actionable
 this week**. The detectors are in [`technicals/setups.py`](technicals/setups.py),
-and their thresholds are the `params` in the YAML.
+and their thresholds are the `params` in the YAML. Setups listed in
+`setups.required` must fire to pass. Every other setup that fires adds
+`score.setup_points`. Set `required: []` to go back to "any one setup passes".
+
+### `double_bottom_reversal` (required): double bottom near the lows, volume returning
+- **The W:** two daily swing lows L1 and L2 (lowest low of 5 sessions on each side),
+  both within the last 150 sessions and 15–90 sessions apart. The most recent valid pair is used.
+  - **Prior decline:** the highest high of the 120 sessions before L1 is ≥ 20% above L1.
+  - **Same level:** L2 is at most 3% below L1 (a small undercut shakes out weak
+    holders) and at most 5% above it. The lower of the two is the lowest low since
+    the decline began, and nothing has traded below L2 since.
+  - **Neckline:** the highest high between L1 and L2, at least 8% above the lows.
+- **Near the base:** close ≤ 15% above the lows and ≤ 3% above the neckline.
+- **Volume, all four:**
+  - the 2nd bottom is **lighter**: average volume of the ±2 sessions around L2 < around L1;
+  - **up beats down** since L2: up-day volume ÷ down-day volume ≥ 1.3;
+  - **expanding**: the last 10 sessions' average volume ≥ 1.2× the 50 before them;
+  - a **pocket pivot** since L2: an up day in the upper half of its range on
+    volume above every down day of the 10 sessions before it.
+- **Shown, not required:** RSI at L2 vs L1 (higher = bullish divergence), the
+  neckline, and the stop (L2's low).
+- **Why:** a second test of the lows that holds on lighter volume says sellers
+  are exhausted at that price. Heavier up days, rising volume and a pocket pivot
+  on the right side of the W are buyers returning. Entering while price is still
+  near the lows catches the turn early, with the stop just under L2.
+- **Tune:** `max_pct_above_neckline: 5` to also take fresh neckline breakouts;
+  `min_prior_decline_pct: 30` for deeper reversals; `min_volume_expansion: 1.5` for stronger volume.
+- **Fails when:** L2 breaks (the setup stops firing; that is your stop), or the
+  stock runs past the neckline before you act.
+
+### `base_pocket_pivot`: pocket pivot near the top of a base
+- **Base:** the `base_days` (30) sessions before the trigger window. Its highest
+  high is the **pivot**, and the base may be at most `max_base_depth_pct` (15%)
+  from low to high.
+- **Pocket pivot:** a day in the last `within_days` (5, the whole week for a Saturday
+  run) that closes up, in the upper half of its range, at or above the 10-day
+  average, on volume **greater than every down day's volume in the 10 sessions
+  before it**, and not more than 3% above the pivot.
+- **Near the pivot:** the latest close is between 5% below and 3% above the pivot,
+  and not below the pocket-pivot day's low.
+- **Why:** a shallow base means sellers are being absorbed. Up-volume
+  that beats all recent selling volume is the footprint of institutions buying,
+  usually *before* the breakout (Morales & Kacher). You enter close to the base,
+  so the stop under the pocket-pivot low or base low is near, and you don't
+  chase a stock that already ran.
+- **Tune:** `max_base_depth_pct: 20` or `base_days: 25` lets more stocks through;
+  `max_pct_below_pivot: 3` keeps only stocks right under the pivot.
+- **Fails when:** the next days close back under the pocket-pivot low (the
+  setup stops firing), or the stock breaks out more than 3% and becomes a chase.
 
 ### `breakout`: weekly breakout above resistance on volume
 - **Checks:** in the last `within_weeks` (2) weeks, a weekly close above the nearest
@@ -108,7 +160,7 @@ and their thresholds are the `params` in the YAML.
 - **Fails when:** the heavy volume comes from a one-off event (index inclusion, a block
   deal) rather than steady buying.
 
-### `tight_base`: volatility contraction just below resistance
+### `tight_base` (disabled): volatility contraction just below resistance
 - **Checks:** all three of these hold:
   - the last 3 weekly closes are within 8% of each other;
   - daily ATR/close is in the quietest 20% of the last 60 sessions;
@@ -133,7 +185,7 @@ and their thresholds are the `params` in the YAML.
 
 ### `weekly_reversal`: weekly bullish candle at support
 - **Checks:** the latest weekly bar is a bullish engulfing, hammer or morning star,
-  with its low within 3% of the 30-week average or of a weekly support level.
+  with its low within 3% of a weekly support level.
 - **Why:** the same idea as the daily pullback on a bigger timeframe. A whole
   week of buyers defending a key level carries more weight.
 
@@ -168,8 +220,8 @@ at the top:
 ## Score (ranking only)
 
 ```
-score = 2 × setups fired
-      + RS percentile / 25          (0–4; RS percentile = rank of rs_6m_vs_benchmark_pct across the universe)
+score = 2 × setups fired          (double_bottom_reversal + any bonus setups)
+      + RS percentile / 25          (0–4; RS percentile = rank of rs_1m_vs_benchmark_pct across the universe)
       + 1 if weekly RSI is 50–75    (healthy momentum, not stretched)
       − 1 × warnings
 ```
@@ -186,16 +238,16 @@ breakdown. `_pct` = percent, `d_` = daily bars, `w_` = weekly bars, `null` = not
 | `daily_bars`, `weekly_bars` | Number of bars available |
 | `close` | Latest daily close (₹) |
 | `median_traded_value_cr_20d` | Median of close × volume over 20 sessions, ₹ crore |
-| `d_sma50`, `d_sma200`, `w_sma30` | 50-day, 200-day and 30-week simple moving averages |
-| `w_close_vs_sma30_pct` | Latest weekly close vs the 30-week average |
-| `w_sma30_slope_4w_pct` | 30-week average now vs 4 weeks ago |
+| `d_sma50`, `d_sma200` | 50-day and 200-day simple moving averages |
 | `d_close_vs_sma50_pct` | Close vs the 50-day average |
 | `d_sma50_vs_sma200_pct` | 50-day average vs the 200-day average |
 | `d_sma200_slope_20d_pct` | 200-day average now vs 20 sessions ago |
 | `high_52w`, `low_52w` | Highest high / lowest low of the last 250 sessions |
 | `pct_below_52w_high`, `pct_above_52w_low` | Distance from those |
 | `return_6m_pct`, `benchmark_return_6m_pct` | 126-session return of the stock and of the NIFTY 50 |
-| `rs_6m_vs_benchmark_pct` | Their difference (relative strength) |
+| `rs_6m_vs_benchmark_pct` | Their difference (relative strength), for information |
+| `return_1m_pct`, `benchmark_return_1m_pct` | 21-session return of the stock and of the NIFTY 50 |
+| `rs_1m_vs_benchmark_pct` | Their difference: the `rs_turning` gate and the ranking use this |
 | `rs_percentile` | Rank of the above across the universe (0 = weakest, 100 = strongest) |
 | `d_rsi14`, `w_rsi14` | 14-bar RSI (Wilder), daily and weekly |
 | `atr_pct` | 14-day ATR as % of close (typical daily move) |

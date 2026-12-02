@@ -14,7 +14,7 @@ from routers.runs import run_out
 router = APIRouter(tags=["results"])
 
 # Metrics shown as columns in the passing list (the full set is in /stocks/{id}).
-LIST_METRICS = ("close", "pct_below_resistance", "resistance", "w_volume_ratio_10w", "rs_6m_vs_benchmark_pct",
+LIST_METRICS = ("close", "pct_below_resistance", "resistance", "w_volume_ratio_10w", "rs_1m_vs_benchmark_pct",
                 "rs_percentile", "pct_below_52w_high", "w_rsi14", "setups_fired", "warns", "median_traded_value_cr_20d")
 
 

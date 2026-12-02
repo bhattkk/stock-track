@@ -164,15 +164,19 @@ def evaluate_all(criteria: Criteria, universe: list[dict], sync_errors: dict[str
 
 
 def _rank(criteria: Criteria, rows: list[dict]) -> None:
-    """Add the RS percentile (vs every stock with an RS value) and the score to each row."""
-    rs_values = sorted(r["metrics"]["rs_6m_vs_benchmark_pct"] for r in rows
-                       if r["_ev"] and r["metrics"].get("rs_6m_vs_benchmark_pct") is not None)
+    """Add the RS percentile (vs every stock with an RS value) and the score to each row.
+
+    Uses the 1-month RS: the scan looks for early reversals, which still lag
+    the market over 6 months.
+    """
+    rs_values = sorted(r["metrics"]["rs_1m_vs_benchmark_pct"] for r in rows
+                       if r["_ev"] and r["metrics"].get("rs_1m_vs_benchmark_pct") is not None)
     n = len(rs_values)
     for r in rows:
         ev = r.pop("_ev")
         if ev is None:
             continue
-        rs = r["metrics"].get("rs_6m_vs_benchmark_pct")
+        rs = r["metrics"].get("rs_1m_vs_benchmark_pct")
         # Percentile = share of the universe with a lower RS (0 = weakest, 100 = strongest).
         pct = None if rs is None or n < 2 else round(_count_below(rs_values, rs) / (n - 1) * 100, 1)
         r["metrics"]["rs_percentile"] = pct

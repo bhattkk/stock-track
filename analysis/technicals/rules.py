@@ -3,7 +3,8 @@
 Pass logic, in layer order:
   A. tradability  every enabled gate must PASS
   B. trend        every enabled gate must PASS
-  C. setups       at least `setups.min_fired` setups must fire
+  C. setups       every `setups.required` setup must fire, and at least
+                  `setups.min_fired` setups in total (the others add score)
   D. flags        no flag with action `reject` may fire (a `warn` only lowers the score)
 
 All layers are evaluated for every stock, even after a failure, so a rejected
@@ -78,7 +79,7 @@ def evaluate(criteria: Criteria, ctx: Context, metrics: dict) -> Evaluation:
                       "note": sig.note, "details": sig.details})
         if sig.fired:
             fired.append(s.id)
-    if len(fired) < criteria.setups.min_fired:
+    if len(fired) < criteria.setups.min_fired or not set(criteria.setups.required) <= set(fired):
         failed.append("setup")
 
     warns, rejected = [], False
